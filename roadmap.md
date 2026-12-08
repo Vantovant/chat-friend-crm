@@ -23,3 +23,9 @@
 - [ ] Grow existing:team/customer lookup — no reachable synced record
 - [x] Maytapi auto-reply: switch mode to live (owner said go live 2 Nov)
 - [x] Deploy auto-reply/webhook/phase3 functions, extract MCP manifest v1.17.0
+
+## Permanent Level 1 whitelist (2026-12-08)
+- [x] Confirm all 47 uploaded associates are Level 1 and include every GO/Diamond status
+- [ ] Trace Prospector, MCP, Maytapi and opt-out paths read-only
+- [ ] Present implementation, access-control, rollback and test plan for owner approval
+- [ ] Build only after approval; no messages may be sent during implementation or testing
