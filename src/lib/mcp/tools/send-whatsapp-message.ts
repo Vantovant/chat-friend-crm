@@ -198,7 +198,7 @@ export default defineTool({
         .gte("created_at", new Date(now - pacing.batchGapMinutes * 60000).toISOString());
       if (rErr) return err(`Refused: could not read Level 1 pacing (${rErr.message}). No message was sent.`, { reason: "level1_pacing_unreadable" });
       const p = checkPacing((recent ?? []).map((r) => Date.parse(r.created_at)), now, pacing);
-      if (!p.ok) {
+      if (p.ok === false) {
         return err(
           `Not sent yet: Level 1 messages go out in batches of ${pacing.batchSize} every ${pacing.batchGapMinutes} minutes, ` +
             `at least ${pacing.minGapSeconds} seconds apart. Send this one at or after ${p.next_allowed_at}. No message was sent.`,

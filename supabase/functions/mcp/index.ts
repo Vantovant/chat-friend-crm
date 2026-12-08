@@ -918,7 +918,7 @@ var send_whatsapp_message_default = defineTool16({
       const { data: recent, error: rErr } = await supabase.from("contact_activity").select("created_at").eq("type", "maytapi_message").filter("metadata->>direction", "eq", "outbound").filter("metadata->>level1", "eq", "true").gte("created_at", new Date(now - pacing.batchGapMinutes * 6e4).toISOString());
       if (rErr) return err(`Refused: could not read Level 1 pacing (${rErr.message}). No message was sent.`, { reason: "level1_pacing_unreadable" });
       const p = checkPacing((recent ?? []).map((r) => Date.parse(r.created_at)), now, pacing);
-      if (!p.ok) {
+      if (p.ok === false) {
         return err(
           `Not sent yet: Level 1 messages go out in batches of ${pacing.batchSize} every ${pacing.batchGapMinutes} minutes, at least ${pacing.minGapSeconds} seconds apart. Send this one at or after ${p.next_allowed_at}. No message was sent.`,
           { reason: "level1_pacing", pacing_reason: p.reason, next_allowed_at: p.next_allowed_at, contact_id: contact.id }

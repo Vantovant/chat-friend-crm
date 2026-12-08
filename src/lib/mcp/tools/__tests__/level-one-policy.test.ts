@@ -25,7 +25,7 @@ describe("Level 1 batch pacing", () => {
     const five = [2, 4, 6, 8, 10].map((m) => T - m * min);
     const r = checkPacing(five, T, DEFAULT_PACING);
     expect(r).toMatchObject({ ok: false, reason: "batch_full" });
-    if (!r.ok) expect(r.next_allowed_at).toBe(new Date(T - 10 * min + 30 * min).toISOString());
+    if (r.ok === false) expect(r.next_allowed_at).toBe(new Date(T - 10 * min + 30 * min).toISOString());
     expect(checkPacing(five.slice(0, 4), T, DEFAULT_PACING).ok).toBe(true);
   });
   it("next batch opens after the gap", () => {
