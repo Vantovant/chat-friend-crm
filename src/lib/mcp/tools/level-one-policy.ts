@@ -11,7 +11,8 @@ export function decideWindow(opts: { withinWindow: boolean; whitelisted: boolean
 
 export type PacingConfig = { batchSize: number; batchGapMinutes: number; minGapSeconds: number };
 
-export const DEFAULT_PACING: PacingConfig = { batchSize: 5, batchGapMinutes: 30, minGapSeconds: 90 };
+/** Owner decision (8 Dec 2026): this pace is permanent, not a one-off for a single evening. */
+export const DEFAULT_PACING: PacingConfig = { batchSize: 8, batchGapMinutes: 20, minGapSeconds: 90 };
 
 export function parsePacing(get: (k: string) => string | null | undefined): PacingConfig {
   const num = (k: string, d: number) => {

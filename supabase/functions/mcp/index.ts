@@ -777,7 +777,7 @@ function decideWindow(opts) {
   if (opts.enabled && opts.whitelisted) return "level1_whitelist";
   return "refuse";
 }
-var DEFAULT_PACING = { batchSize: 5, batchGapMinutes: 30, minGapSeconds: 90 };
+var DEFAULT_PACING = { batchSize: 8, batchGapMinutes: 20, minGapSeconds: 90 };
 function parsePacing(get) {
   const num = (k, d) => {
     const n = Number(get(k));

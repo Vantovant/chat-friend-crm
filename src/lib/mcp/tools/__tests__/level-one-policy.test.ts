@@ -17,22 +17,25 @@ describe("Level 1 window rule", () => {
 });
 
 describe("Level 1 batch pacing", () => {
+  it("the permanent default is 8 per 20 minutes, 90 seconds apart", () => {
+    expect(DEFAULT_PACING).toEqual({ batchSize: 8, batchGapMinutes: 20, minGapSeconds: 90 });
+  });
   it("refuses a send within 90 seconds of the previous one", () => {
     const r = checkPacing([T - 30_000], T, DEFAULT_PACING);
     expect(r.ok).toBe(false);
   });
-  it("allows up to 5 per 30 minutes then waits for the next batch", () => {
-    const five = [2, 4, 6, 8, 10].map((m) => T - m * min);
-    const r = checkPacing(five, T, DEFAULT_PACING);
+  it("allows up to 8 per 20 minutes then waits for the next batch", () => {
+    const eight = [2, 4, 6, 8, 10, 12, 14, 16].map((m) => T - m * min);
+    const r = checkPacing(eight, T, DEFAULT_PACING);
     expect(r).toMatchObject({ ok: false, reason: "batch_full" });
-    if (r.ok === false) expect(r.next_allowed_at).toBe(new Date(T - 10 * min + 30 * min).toISOString());
-    expect(checkPacing(five.slice(0, 4), T, DEFAULT_PACING).ok).toBe(true);
+    if (r.ok === false) expect(r.next_allowed_at).toBe(new Date(T - 16 * min + 20 * min).toISOString());
+    expect(checkPacing(eight.slice(0, 7), T, DEFAULT_PACING).ok).toBe(true);
   });
   it("next batch opens after the gap", () => {
-    const old = [31, 33, 35, 37, 39].map((m) => T - m * min);
+    const old = [21, 23, 25, 27, 29, 31, 33, 35].map((m) => T - m * min);
     expect(checkPacing(old, T, DEFAULT_PACING).ok).toBe(true);
   });
-  it("bad settings fall back to safe defaults", () => {
-    expect(parsePacing(() => "abc")).toEqual(DEFAULT_PACING);
+  it("bad settings fall back to the permanent defaults", () => {
+    expect(parsePacing(() => "abc")).toEqual({ batchSize: 8, batchGapMinutes: 20, minGapSeconds: 90 });
   });
 });
