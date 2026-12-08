@@ -26,6 +26,6 @@
 
 ## Permanent Level 1 whitelist (2026-12-08)
 - [x] Confirm all 47 uploaded associates are Level 1 and include every GO/Diamond status
-- [ ] Trace Prospector, MCP, Maytapi and opt-out paths read-only
-- [ ] Present implementation, access-control, rollback and test plan for owner approval
+- [x] Trace Prospector, MCP, Maytapi and opt-out paths read-only
+- [x] Present implementation, access-control, rollback and test plan for owner approval (awaiting yes)
 - [ ] Build only after approval; no messages may be sent during implementation or testing
