@@ -138,6 +138,26 @@ Deno.serve(async (req) => {
       })), { status: pre.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
+    // ── Recipient opt-out gate (central, every caller). STOP / unsubscribe / do-not-contact always win. ──
+    // Only the STOP confirmation itself is exempt. FAILS CLOSED on read errors.
+    if (source !== "stop_handler") {
+      const optRefuse = (reason: string, status: number) => new Response(JSON.stringify(refusalBody(reason, { allowed: false })),
+        { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const phoneNorm = "+" + String(to_number).replace(/[^\d]/g, "");
+      const [{ data: optRow, error: optErr }, { data: dncRows, error: dncErr }] = await Promise.all([
+        svcCap.from("auto_reply_optouts").select("phone_normalized").eq("phone_normalized", phoneNorm).limit(1),
+        bodyContactId
+          ? svcCap.from("contacts").select("id").eq("id", bodyContactId).eq("do_not_contact", true).limit(1)
+          : svcCap.from("contacts").select("id").eq("phone_normalized", phoneNorm).eq("is_deleted", false).eq("do_not_contact", true).limit(1),
+      ]);
+      if (optErr || dncErr) {
+        console.error("[maytapi-send-direct] opt-out check failed, refusing (fail closed):", optErr?.message ?? dncErr?.message);
+        return optRefuse("optout_check_unavailable", 423);
+      }
+      if ((optRow?.length ?? 0) > 0) return optRefuse("opted_out", 423);
+      if ((dncRows?.length ?? 0) > 0) return optRefuse("do_not_contact", 423);
+    }
+
     // ── Atomic per-contact rate-limit reserve (30/5min + 100/24h, configurable) ──
     // Acts as the central choke point for all outbound sends. FAILS CLOSED: if the limiter cannot be
     // consulted (missing env, contact lookup error, RPC error/throw, unusable reply) the send is refused (503).

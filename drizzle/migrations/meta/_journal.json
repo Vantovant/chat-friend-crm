@@ -99,6 +99,13 @@
       "when": 1793637670163,
       "tag": "0013_kairos_ref_on_tasks_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796738919783,
+      "tag": "0014_level_one_whitelist",
+      "breakpoints": true
     }
   ]
 }

@@ -770,6 +770,41 @@ var create_plan_reminder_default = defineTool15({
 // src/lib/mcp/tools/send-whatsapp-message.ts
 import { defineTool as defineTool16 } from "npm:@lovable.dev/mcp-js@0.26.1";
 import { z as z12 } from "npm:zod@^3.25.76";
+
+// src/lib/mcp/tools/level-one-policy.ts
+function decideWindow(opts) {
+  if (opts.withinWindow) return "within_24h";
+  if (opts.enabled && opts.whitelisted) return "level1_whitelist";
+  return "refuse";
+}
+var DEFAULT_PACING = { batchSize: 5, batchGapMinutes: 30, minGapSeconds: 90 };
+function parsePacing(get) {
+  const num = (k, d) => {
+    const n = Number(get(k));
+    return Number.isFinite(n) && n > 0 ? n : d;
+  };
+  return {
+    batchSize: Math.floor(num("level1_batch_size", DEFAULT_PACING.batchSize)),
+    batchGapMinutes: num("level1_batch_gap_minutes", DEFAULT_PACING.batchGapMinutes),
+    minGapSeconds: num("level1_min_gap_seconds", DEFAULT_PACING.minGapSeconds)
+  };
+}
+function checkPacing(sentAtMs, now, cfg) {
+  const sorted = [...sentAtMs].filter((t) => t <= now).sort((a, b) => b - a);
+  const last = sorted[0];
+  if (last !== void 0 && now - last < cfg.minGapSeconds * 1e3) {
+    return { ok: false, reason: "too_soon", next_allowed_at: new Date(last + cfg.minGapSeconds * 1e3).toISOString() };
+  }
+  const windowMs = cfg.batchGapMinutes * 60 * 1e3;
+  const inWindow = sorted.filter((t) => now - t < windowMs);
+  if (inWindow.length >= cfg.batchSize) {
+    const oldestCounted = inWindow[cfg.batchSize - 1];
+    return { ok: false, reason: "batch_full", next_allowed_at: new Date(oldestCounted + windowMs).toISOString() };
+  }
+  return { ok: true };
+}
+
+// src/lib/mcp/tools/send-whatsapp-message.ts
 var DAY_MS = 24 * 60 * 60 * 1e3;
 function err(text2, extra) {
   return {
@@ -781,7 +816,7 @@ function err(text2, extra) {
 var send_whatsapp_message_default = defineTool16({
   name: "send_whatsapp_message",
   title: "Send a 1:1 WhatsApp message",
-  description: "Send a real one-to-one WhatsApp message to a single contact via the existing Maytapi integration (NOT a group post). Refuses if the contact is marked do_not_contact, if outbound is frozen, if the shared daily send cap is reached, or if the contact's last inbound message is older than 24 hours (WhatsApp customer service window \u2014 a pre-approved template must be used instead). On success the send is logged to the contact activity timeline and the contact's last_outbound_at / last_outbound_provider are updated.",
+  description: "Send a real one-to-one WhatsApp message to a single contact via the existing Maytapi integration (NOT a group post). Refuses if the contact is marked do_not_contact, if outbound is frozen, if the shared daily send cap is reached, or if the contact's last inbound message is older than 24 hours (WhatsApp customer service window \u2014 a pre-approved template must be used instead) \u2014 EXCEPT for people on the owner's permanent Level 1 whitelist, who may be messaged outside the window. Level 1 sends are paced automatically (small batches with waits between them); if a send is refused with reason level1_pacing, wait until next_allowed_at and send the next person then. STOP / unsubscribe / do-not-contact always block a send, whitelist or not. On success the send is logged to the contact activity timeline and the contact's last_outbound_at / last_outbound_provider are updated.",
   inputSchema: {
     contact_id: z12.string().uuid().optional().describe("Contact UUID. Provide this or phone_normalized."),
     phone_normalized: z12.string().optional().describe("Phone in +E164 format. Provide this or contact_id."),
@@ -807,7 +842,24 @@ var send_whatsapp_message_default = defineTool16({
         { reason: "do_not_contact", contact_id: contact.id }
       );
     }
-    const { data: settingRows } = await supabase.from("integration_settings").select("key, value").in("key", ["maytapi_outbound_frozen", "maytapi_freeze_until_at", "maytapi_freeze_reason", "maytapi_daily_cap"]);
+    const { data: optout, error: optErr } = await supabase.from("auto_reply_optouts").select("phone_normalized").eq("phone_normalized", contact.phone_normalized).limit(1).maybeSingle();
+    if (optErr) return err(`Refused: could not verify opt-out status (${optErr.message}). No message was sent.`, { reason: "optout_check_failed" });
+    if (optout) {
+      return err(`Refused: ${contact.name ?? contact.id} has opted out (STOP/unsubscribe). No message was sent.`, {
+        reason: "opted_out",
+        contact_id: contact.id
+      });
+    }
+    const { data: settingRows } = await supabase.from("integration_settings").select("key, value").in("key", [
+      "maytapi_outbound_frozen",
+      "maytapi_freeze_until_at",
+      "maytapi_freeze_reason",
+      "maytapi_daily_cap",
+      "level1_whitelist_enabled",
+      "level1_batch_size",
+      "level1_batch_gap_minutes",
+      "level1_min_gap_seconds"
+    ]);
     const get = (k, fallback = null) => settingRows?.find((s) => s.key === k)?.value ?? fallback;
     const frozenFlag = String(get("maytapi_outbound_frozen", "false")).trim().toLowerCase() === "true";
     const freezeUntil = get("maytapi_freeze_until_at");
@@ -854,7 +906,26 @@ var send_whatsapp_message_default = defineTool16({
     }
     const candidates = [lastInboundActivity?.created_at ?? null, lastInboundMessage].filter((v) => !!v).map((v) => Date.parse(v)).filter((v) => !Number.isNaN(v));
     const lastInboundAt = candidates.length ? Math.max(...candidates) : null;
-    if (lastInboundAt === null || now - lastInboundAt > DAY_MS) {
+    const { data: wl } = await supabase.from("level_one_whitelist").select("id, name").eq("phone_normalized", contact.phone_normalized).is("revoked_at", null).limit(1).maybeSingle();
+    const whitelisted = !!wl;
+    const windowDecision = decideWindow({
+      withinWindow: lastInboundAt !== null && now - lastInboundAt <= DAY_MS,
+      whitelisted,
+      enabled: String(get("level1_whitelist_enabled", "false")).trim().toLowerCase() === "true"
+    });
+    if (whitelisted) {
+      const pacing = parsePacing((k) => get(k));
+      const { data: recent, error: rErr } = await supabase.from("contact_activity").select("created_at").eq("type", "maytapi_message").filter("metadata->>direction", "eq", "outbound").filter("metadata->>level1", "eq", "true").gte("created_at", new Date(now - pacing.batchGapMinutes * 6e4).toISOString());
+      if (rErr) return err(`Refused: could not read Level 1 pacing (${rErr.message}). No message was sent.`, { reason: "level1_pacing_unreadable" });
+      const p = checkPacing((recent ?? []).map((r) => Date.parse(r.created_at)), now, pacing);
+      if (!p.ok) {
+        return err(
+          `Not sent yet: Level 1 messages go out in batches of ${pacing.batchSize} every ${pacing.batchGapMinutes} minutes, at least ${pacing.minGapSeconds} seconds apart. Send this one at or after ${p.next_allowed_at}. No message was sent.`,
+          { reason: "level1_pacing", pacing_reason: p.reason, next_allowed_at: p.next_allowed_at, contact_id: contact.id }
+        );
+      }
+    }
+    if (windowDecision === "refuse") {
       const hours = lastInboundAt === null ? null : Math.round((now - lastInboundAt) / 36e5);
       return err(
         "Refused: outside WhatsApp's 24-hour customer service window. " + (lastInboundAt === null ? "This contact has never sent an inbound message." : `Last inbound message was ${hours} hours ago (${new Date(lastInboundAt).toISOString()}).`) + " Free-form sending outside the window risks the business number being restricted by Meta \u2014 use a pre-approved template instead. No message was sent.",
@@ -898,6 +969,7 @@ var send_whatsapp_message_default = defineTool16({
         body_preview: message_body.slice(0, 140),
         body: message_body,
         source: "mcp_send_whatsapp_message",
+        level1: whitelisted ? "true" : void 0,
         sent_at: sentAt
       }
     });
@@ -909,7 +981,7 @@ var send_whatsapp_message_default = defineTool16({
       provider: "maytapi",
       provider_message_id: providerMessageId,
       sent_at: sentAt,
-      window: "within_24h_session",
+      window: windowDecision === "level1_whitelist" ? "level1_whitelist" : "within_24h_session",
       daily_cap: {
         cap: dailyCap,
         used_last_24h: usedToday + 1,

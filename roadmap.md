@@ -28,4 +28,5 @@
 - [x] Confirm all 47 uploaded associates are Level 1 and include every GO/Diamond status
 - [x] Trace Prospector, MCP, Maytapi and opt-out paths read-only
 - [x] Present implementation, access-control, rollback and test plan for owner approval (awaiting yes)
-- [ ] Build only after approval; no messages may be sent during implementation or testing
+- [x] Build: whitelist table + 47 seeded, paced send tool, central opt-out gate, tests
+- [ ] Publish so ChatGPT/Claude get the updated send tool

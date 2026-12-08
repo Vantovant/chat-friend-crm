@@ -3153,6 +3153,46 @@ export type Database = {
         }
         Relationships: []
       }
+      level_one_whitelist: {
+        Row: {
+          added_at: string
+          added_by: string | null
+          id: string
+          member_id: string | null
+          name: string | null
+          phone_normalized: string
+          revoked_at: string | null
+          revoked_by: string | null
+          revoked_reason: string | null
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          added_at?: string
+          added_by?: string | null
+          id?: string
+          member_id?: string | null
+          name?: string | null
+          phone_normalized: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          source?: string
+        }
+        Update: {
+          added_at?: string
+          added_by?: string | null
+          id?: string
+          member_id?: string | null
+          name?: string | null
+          phone_normalized?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          source?: string
+        }
+        Relationships: []
+      }
       maytapi_auto_reply_log: {
         Row: {
           confidence: number | null

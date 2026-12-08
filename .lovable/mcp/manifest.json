@@ -1209,7 +1209,7 @@
       {
         "name": "send_whatsapp_message",
         "title": "Send a 1:1 WhatsApp message",
-        "description": "Send a real one-to-one WhatsApp message to a single contact via the existing Maytapi integration (NOT a group post). Refuses if the contact is marked do_not_contact, if outbound is frozen, if the shared daily send cap is reached, or if the contact's last inbound message is older than 24 hours (WhatsApp customer service window — a pre-approved template must be used instead). On success the send is logged to the contact activity timeline and the contact's last_outbound_at / last_outbound_provider are updated.",
+        "description": "Send a real one-to-one WhatsApp message to a single contact via the existing Maytapi integration (NOT a group post). Refuses if the contact is marked do_not_contact, if outbound is frozen, if the shared daily send cap is reached, or if the contact's last inbound message is older than 24 hours (WhatsApp customer service window — a pre-approved template must be used instead) — EXCEPT for people on the owner's permanent Level 1 whitelist, who may be messaged outside the window. Level 1 sends are paced automatically (small batches with waits between them); if a send is refused with reason level1_pacing, wait until next_allowed_at and send the next person then. STOP / unsubscribe / do-not-contact always block a send, whitelist or not. On success the send is logged to the contact activity timeline and the contact's last_outbound_at / last_outbound_provider are updated.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
