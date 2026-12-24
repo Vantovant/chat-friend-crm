@@ -309,6 +309,8 @@ Deno.serve(async (req) => {
               .select("id")
               .eq("phone_normalized", senderE164)
               .eq("is_deleted", false)
+              .order("created_at", { ascending: true })
+              .limit(1)
               .maybeSingle();
             groupContactId = existingContact?.id || null;
           }
@@ -736,12 +738,26 @@ Deno.serve(async (req) => {
       }
 
       // Find or create contact by phone_normalized
-      let { data: contact } = await supabase
-        .from("contacts")
-        .select("id, name, assigned_to, created_by")
-        .eq("phone_normalized", phoneE164)
-        .eq("is_deleted", false)
-        .maybeSingle();
+      // Oldest match wins: with legacy duplicates, a bare maybeSingle() errors
+      // and the handler would create yet another contact.
+      const findContact = () =>
+        supabase
+          .from("contacts")
+          .select("id, name, assigned_to, created_by")
+          .eq("phone_normalized", phoneE164)
+          .eq("is_deleted", false)
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+      let { data: contact, error: lookupError } = await findContact();
+      if (lookupError) {
+        // A failed lookup is not "no contact" — never insert on error.
+        console.error("[maytapi-inbound] contact lookup failed:", lookupError.message);
+        return new Response(JSON.stringify({ ok: false, error: lookupError.message }), {
+          status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
 
       // Layer 1: helpers for name auto-fill from WA push-name
       const isPlaceholderName = (n: string | null | undefined): boolean => {
@@ -902,9 +918,18 @@ Deno.serve(async (req) => {
           }
         }
       } else {
+        // The unique index is (created_by, phone_normalized), so it only blocks
+        // duplicates when an owner is set.
+        let newOwnerId = routedToUserId;
+        if (!newOwnerId) {
+          const { data: admins } = await supabase
+            .from("user_roles").select("user_id").eq("role", "super_admin");
+          newOwnerId = admins && admins.length === 1 ? admins[0].user_id : null;
+        }
         const { data: newContact, error: ce } = await supabase
           .from("contacts")
           .insert({
+            created_by: newOwnerId,
             name: senderName,
             first_name: isRealPushName(senderName) ? (senderName.split(/\s+/)[0] || null) : null,
             phone: phoneE164,
@@ -917,13 +942,15 @@ Deno.serve(async (req) => {
           })
           .select("id, name, assigned_to, created_by")
           .single();
-        if (ce) {
+        // 23505 = a parallel message created this contact first: reuse it.
+        const winner = ce?.code === "23505" ? (await findContact()).data : null;
+        if (ce && !winner) {
           console.error("[maytapi-inbound] contact insert failed:", ce.message);
           return new Response(JSON.stringify({ ok: false, error: ce.message }), {
             status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         }
-        contact = newContact;
+        contact = winner ?? newContact;
         if (newContact?.id) await setSourceTag(supabase, newContact.id, "source:google_ad_whatsapp");
       }
 
@@ -932,6 +959,8 @@ Deno.serve(async (req) => {
         .from("conversations")
         .select("id")
         .eq("contact_id", contact!.id)
+        .order("created_at", { ascending: true })
+        .limit(1)
         .maybeSingle();
 
       if (!conversation) {
